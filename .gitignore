@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.venv/
+.venv-cpu/
+logs/
+runlogs/**
+!runlogs/README.md
+.runlogs-worktree/
+checkpoints/
+ckpt/
+results/
+*.pt
+*.pth
+*.safetensors
+*.tmp
+.DS_Store

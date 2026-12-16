@@ -1,0 +1,21 @@
+# Server training / inference. torch 2.6–2.7 matches FlashVSR+; install the CUDA build separately.
+torch>=2.6,<2.8
+torchvision
+numpy>=2
+opencv-python-headless
+scipy
+pillow
+einops
+safetensors
+onnxruntime-gpu
+onnx
+onnx2torch
+lpips
+av
+imageio
+imageio-ffmpeg
+tqdm
+
+# nvdiffrast is only required for --geometry ddfa on CUDA.
+# CPU and the affine5 fallback do not need it:
+#   pip install nvdiffrast
