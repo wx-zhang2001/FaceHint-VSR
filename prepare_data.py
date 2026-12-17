@@ -201,12 +201,21 @@ def main():
             counts = dict(ok=0)
             t0 = time.time()
             for i, row in enumerate(mine):
-                try:
-                    refs = [prepare_ref(p, cache, analyzer, geometry) for p in row["refs"]]
-                except Exception as error:
-                    counts["ref_error"] = counts.get("ref_error", 0) + 1
+                refs, bad_refs = [], []
+                for ref_path in row["refs"]:
+                    try:
+                        refs.append(prepare_ref(ref_path, cache, analyzer, geometry))
+                    except Exception as error:
+                        bad_refs.append((ref_path, error))
+                if bad_refs:
+                    counts["ref_error"] = counts.get("ref_error", 0) + len(bad_refs)
+                    counts["ref_partial" if refs else "ref_all_failed"] = counts.get(
+                        "ref_partial" if refs else "ref_all_failed", 0) + 1
                     if counts["ref_error"] <= 20:
-                        log.event(f"参考图失败 {row['refs']}: {error}", "warn")
+                        log.event(f"参考图失败 {[(p, str(e)) for p, e in bad_refs]}", "warn")
+                # One reliable reference is sufficient; a single bad pose must not discard
+                # the whole video when its other references are usable.
+                if not refs:
                     continue
                 keys = [r[0] for r in refs]
                 emb = np.mean([r[1] for r in refs], 0)

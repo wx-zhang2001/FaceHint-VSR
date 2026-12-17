@@ -17,12 +17,28 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import time
 from pathlib import Path
 
 import numpy as np
 
 from facehint.data.video_io import VideoWriter, iter_frames, video_info
+
+
+def export_references(output_dir, references):
+    """Copy every reference used by Ours into the experiment output directory."""
+    records = []
+    for item in references:
+        source = Path(item).expanduser().resolve()
+        if not source.is_file():
+            raise FileNotFoundError(f"reference image not found: {source}")
+        saved = Path(output_dir) / "references" / source.parent.name / source.name
+        saved.parent.mkdir(parents=True, exist_ok=True)
+        if source != saved.resolve():
+            shutil.copy2(source, saved)
+        records.append({"source": str(source), "saved": str(saved.resolve())})
+    return records
 
 
 def parse(argv=None):
@@ -96,6 +112,7 @@ def main(argv=None):
                                            for r in args.ref]
     fps = args.fps or video_info(args.input)["fps"]
     output = Path(args.output)
+    reference_exports = export_references(output.parent, [p for identity in identities for p in identity["paths"]])
     png_dir = Path(args.png_dir) if args.png_dir else None
     if png_dir:
         png_dir.mkdir(parents=True, exist_ok=True)
@@ -129,8 +146,8 @@ def main(argv=None):
         if compare is not None:
             compare.close()
     stats.update(input=args.input, output=str(output), checkpoint=None if args.baseline else args.checkpoint,
-                 identities=[i["paths"] for i in identities], fps=fps, wall_seconds=round(time.time() - start, 2),
-                 synthetic_lq=args.synthetic_lq, strength=args.strength)
+                 identities=[i["paths"] for i in identities], references=reference_exports, fps=fps,
+                 wall_seconds=round(time.time() - start, 2), synthetic_lq=args.synthetic_lq, strength=args.strength)
     stats_path = Path(args.stats) if args.stats else output.with_suffix(".json")
     stats_path.write_text(json.dumps(stats, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
     run = stats["run"]

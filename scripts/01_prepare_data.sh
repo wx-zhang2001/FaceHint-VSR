@@ -5,5 +5,6 @@ set -euo pipefail
 source "$(dirname "$0")/env.sh"
 LIMIT="${LIMIT:-0}"
 GEOMETRY="${GEOMETRY:-ddfa}"
-launch "prepare-$(date +%m%d-%H%M)" prepare_data.py --data-root "$DATA_ROOT" --csv "$CSV" --cache "$CACHE" \
+RUN_NAME="${RUN_NAME:-prepare-$(date +%m%d-%H%M)}"
+launch "$RUN_NAME" prepare_data.py --data-root "$DATA_ROOT" --csv "$CSV" --cache "$CACHE" \
     --weights-root "$WEIGHTS_ROOT" --geometry "$GEOMETRY" --limit "$LIMIT" --windows-per-video 2

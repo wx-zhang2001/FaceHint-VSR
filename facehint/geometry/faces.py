@@ -108,7 +108,13 @@ class FaceAnalyzer:
         x = np.ascontiguousarray(x.transpose(0, 3, 1, 2))
         return session.run(None, {session.get_inputs()[0].name: x})
 
-    def detect(self, rgb) -> list[dict]:
+    def detect(self, rgb, fallback_threshold=None) -> list[dict]:
+        """Detect RGB faces; optionally retry decoding only when the normal threshold finds none.
+
+        The fallback does not run ONNX again and is intended for reference portraits, whose
+        SCRFD confidence can be low despite an accurate box. Video callers keep the strict
+        default threshold unless they explicitly request a fallback.
+        """
         import cv2
 
         h, w = rgb.shape[:2]
@@ -118,6 +124,10 @@ class FaceAnalyzer:
         canvas[:nh, :nw] = cv2.resize(rgb, (nw, nh), interpolation=cv2.INTER_AREA if gain < 1 else cv2.INTER_LINEAR)
         outputs = [o[0] if o.ndim == 3 else o for o in self._run(self.det, canvas[None], 127.5, 128.0)]
         faces = decode_scrfd(outputs, self.side, self.threshold)
+        if not faces and fallback_threshold is not None:
+            if not 0 < fallback_threshold < self.threshold:
+                raise ValueError("fallback_threshold must be positive and below det_threshold")
+            faces = decode_scrfd(outputs, self.side, fallback_threshold)
         factors = np.array([w / nw, h / nh], dtype=np.float32)
         for face in faces:
             face["bbox"] = face["bbox"] * np.tile(factors, 2)

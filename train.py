@@ -27,6 +27,7 @@ import torch.nn.functional as F
 
 from facehint.adapter import AdapterConfig, FaceHintAdapter
 from facehint.data.dataset import FaceHintClips, collate, worker_init
+from facehint.data.manifest import snapshot_manifest
 from facehint.flashvsr import FLASHVSR_REVISION, FlashVSRPlus
 from facehint.losses import IdentityLoss, LPIPSLoss, charbonnier, face_boxes, frames, hf_loss
 from facehint.metrics import Evaluator
@@ -59,6 +60,9 @@ def parse(argv=None):
     a("--batch-size", type=int, default=1)
     a("--grad-accum", type=int, default=2)
     a("--workers", type=int, default=8)
+    a("--live-data", action="store_true", help="train from atomic snapshots while prepare_data.py is still running")
+    a("--data-refresh-every", type=int, default=100, help="optimizer steps between live train-manifest refreshes")
+    a("--min-live-train", type=int, default=1024, help="minimum completed train windows required for --live-data")
     a("--seed", type=int, default=2026)
     a("--crop-sizes", default="384,512")
     a("--face-px", default="48,320", help="range of face widths (HR px) sampled for training crops")
@@ -177,21 +181,27 @@ class Trainer:
             crops = crops[-1:]
             log.event(f"batch>1 需要单一裁剪尺寸, 使用 {crops[0]}", "warn")
         face_px = tuple(float(v) for v in args.face_px.split(","))
-        self.train_set = FaceHintClips(args.data_root, args.cache, "train", train=True, crop_sizes=crops,
-                                       face_px=face_px, neg_prob=args.neg_prob if args.stage == "e2e" or args.w_neg else 0,
-                                       ref_same_deg_prob=args.ref_same_deg_prob, geo_jitter=args.geo_jitter,
-                                       support_mode=args.support_mode, seed=args.seed)
+        self.train_dataset_kwargs = dict(
+            crop_sizes=crops, face_px=face_px,
+            neg_prob=args.neg_prob if args.stage == "e2e" or args.w_neg else 0,
+            ref_same_deg_prob=args.ref_same_deg_prob, geo_jitter=args.geo_jitter,
+            support_mode=args.support_mode, seed=args.seed)
+        self.train_manifest = None
+        val_manifest = None
+        if args.live_data:
+            self.train_manifest, train_count = self._live_manifest("train")
+            val_manifest, val_count = self._live_manifest("val")
+            if train_count < args.min_live_train:
+                raise ValueError(f"live train snapshot has {train_count} windows; need {args.min_live_train}")
+            if val_count < args.val_items:
+                raise ValueError(f"live val snapshot has {val_count} windows; need {args.val_items}")
+            log.event(f"实时数据启动快照: train={train_count}, val={val_count}")
+        self.train_set = FaceHintClips(args.data_root, args.cache, "train", train=True,
+                                       manifest_path=self.train_manifest, **self.train_dataset_kwargs)
         self.val_set = FaceHintClips(args.data_root, args.cache, "val", train=False, crop_sizes=(crops[-1],),
                                      face_px=face_px, support_mode=args.support_mode, seed=0,
-                                     max_items=args.val_items, with_negative=True)
-        sampler = (torch.utils.data.DistributedSampler(self.train_set, self.world, self.rank, shuffle=True,
-                                                       seed=args.seed) if self.world > 1 else None)
-        self.sampler = sampler
-        self.loader = torch.utils.data.DataLoader(
-            self.train_set, batch_size=args.batch_size, sampler=sampler, shuffle=sampler is None,
-            num_workers=args.workers, collate_fn=collate, worker_init_fn=worker_init,
-            pin_memory=self.device.type == "cuda",
-            drop_last=True, persistent_workers=args.workers > 0, prefetch_factor=4 if args.workers > 0 else None)
+                                     max_items=args.val_items, with_negative=True, manifest_path=val_manifest)
+        self._make_loader()
         self.lpips = self.idloss = None
         if args.stage == "e2e" and args.w_lpips > 0:
             try:
@@ -207,6 +217,40 @@ class Trainer:
         for note in self.evaluator.notes:
             log.event(note, "warn")
         log.event(f"训练窗口 {len(self.train_set)}, 验证窗口 {len(self.val_set)}, world {self.world}")
+
+    def _live_manifest(self, split):
+        """Return one identical immutable snapshot on every DDP rank."""
+        result = [None]
+        if self.rank == 0:
+            try:
+                path, count = snapshot_manifest(self.args.cache, split)
+                result[0] = dict(path=str(path), count=count)
+            except Exception as error:
+                result[0] = dict(error=f"{type(error).__name__}: {error}")
+        if self.world > 1:
+            dist.broadcast_object_list(result, src=0)
+        if result[0].get("error"):
+            raise RuntimeError(f"live {split} snapshot failed: {result[0]['error']}")
+        return Path(result[0]["path"]), int(result[0]["count"])
+
+    def _make_loader(self):
+        args = self.args
+        self.sampler = (torch.utils.data.DistributedSampler(self.train_set, self.world, self.rank, shuffle=True,
+                                                           seed=args.seed) if self.world > 1 else None)
+        self.loader = torch.utils.data.DataLoader(
+            self.train_set, batch_size=args.batch_size, sampler=self.sampler, shuffle=self.sampler is None,
+            num_workers=args.workers, collate_fn=collate, worker_init_fn=worker_init,
+            pin_memory=self.device.type == "cuda", drop_last=True,
+            persistent_workers=args.workers > 0, prefetch_factor=4 if args.workers > 0 else None)
+
+    def _refresh_live_data(self):
+        path, count = self._live_manifest("train")
+        if path == self.train_manifest:
+            return None
+        self.train_manifest = path
+        self.train_set = FaceHintClips(self.args.data_root, self.args.cache, "train", train=True,
+                                       manifest_path=path, **self.train_dataset_kwargs)
+        return count
 
     # ------------------------------------------------------------ pieces
     def lr_at(self, step):
@@ -411,7 +455,7 @@ class Trainer:
             dt = time.time() - t0
             row = {k: float(np.mean(v)) for k, v in step_stats.items()}
             row.update(grad_norm=float(grad_norm), lr=self.opt.param_groups[0]["lr"], step_s=dt,
-                       data_wait=wait / max(dt, 1e-6))
+                       data_wait=wait / max(dt, 1e-6), train_windows=len(self.train_set))
             if self.device.type == "cuda":
                 row["mem_gb"] = torch.cuda.max_memory_allocated(self.device) / 2**30
             for k, v in row.items():
@@ -433,13 +477,30 @@ class Trainer:
                 log.set_status(phase="train")
             if self.step % args.save_every == 0:
                 self.save()
+            if (args.live_data and args.data_refresh_every > 0 and self.step < args.max_steps
+                    and self.step % args.data_refresh_every == 0):
+                count = self._refresh_live_data()
+                if count is not None:
+                    del it
+                    old_loader = self.loader
+                    old_iterator = getattr(old_loader, "_iterator", None)
+                    if old_iterator is not None:
+                        old_iterator._shutdown_workers()
+                        old_loader._iterator = None
+                    self._make_loader()
+                    epoch += 1
+                    if self.sampler is not None:
+                        self.sampler.set_epoch(epoch)
+                    it = iter(self.loader)
+                    log.event(f"实时训练数据已刷新: step={self.step}, train={count}, manifest={self.train_manifest.name}")
             hours = (time.time() - start) / 3600
             stop = self.stop_reason or (f"max-hours {args.max_hours}" if args.max_hours and hours > args.max_hours
                                         else None)
             if self.world > 1:
-                flag = torch.tensor([1.0 if stop else 0.0], device=self.device)
-                dist.all_reduce(flag)
-                stop = stop or ("另一进程请求停止" if flag.item() > 0 else None)
+                requests = [None] * self.world
+                dist.all_gather_object(requests, stop)
+                remote = next((reason for reason in requests if reason), None)
+                stop = stop or (f"另一进程请求停止: {remote}" if remote else None)
             if stop:
                 log.event(f"提前停止: {stop}", "warn")
                 self.save("stop")

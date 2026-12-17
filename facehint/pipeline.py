@@ -42,10 +42,34 @@ def load_adapter(path, device):
 
 def prepare_reference_photo(rgb, analyzer, geometry):
     """Photo -> aligned 512 crop with face box, canonical map, ArcFace embedding, 3DMM identity."""
-    faces = analyzer.detect(rgb)
+    # Some valid portraits receive low SCRFD scores (accurate boxes below 0.5). Retry only
+    # reference photos with a permissive decode; strict video tracking is unchanged.
+    faces = analyzer.detect(rgb, fallback_threshold=0.02)
+    h, w = rgb.shape[:2]
+
+    def clipped_area(face):
+        x0, y0, x1, y1 = face["bbox"]
+        return max(0.0, min(w, x1) - max(0.0, x0)) * max(0.0, min(h, y1) - max(0.0, y0))
+
+    def valid_faces(candidates):
+        return [f for f in candidates if np.isfinite(f["bbox"]).all() and np.isfinite(f["kps"]).all()
+                and (f["bbox"][2:] > f["bbox"][:2]).all() and clipped_area(f) >= 32 * 32]
+
+    faces = valid_faces(faces)
+    # A very large foreground face can be missed while tiny background faces are found.
+    # Zoom out by placing the unchanged image on a larger canvas. Detector outputs are
+    # already in canvas pixels, which coincide with original-image pixels in this layout.
+    min_main_area = 0.02 * h * w
+    if not faces or max(map(clipped_area, faces)) < min_main_area:
+        for factor in (2, 4):
+            canvas = np.zeros((h * factor, w * factor, 3), dtype=np.uint8)
+            canvas[:h, :w] = rgb
+            faces.extend(valid_faces(analyzer.detect(canvas, fallback_threshold=0.02)))
+            if faces and max(map(clipped_area, faces)) >= min_main_area:
+                break
     if not faces:
         raise ValueError("no face found in reference photo")
-    face = max(faces, key=lambda f: (f["bbox"][2] - f["bbox"][0]) * (f["bbox"][3] - f["bbox"][1]))
+    face = max(faces, key=clipped_area)
     emb = analyzer.embed(rgb, [face["kps"]])[0]
     roi = face_roi(face["bbox"], REF_ROI_SCALE)
     crop, s = crop_roi(rgb, roi, REF_CROP)

@@ -12,7 +12,9 @@ cache/
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
+import os
 from pathlib import Path
 
 from ..utils import digest
@@ -66,9 +68,53 @@ def clip_key(video: str, start: int) -> str:
     return f"{digest(video, 16)}_{start:06d}"
 
 
-def read_manifest(cache_root, split) -> list[dict]:
-    path = Path(cache_root) / f"manifest_{split}.jsonl"
+def read_manifest(cache_root, split, manifest_path=None) -> list[dict]:
+    path = Path(manifest_path) if manifest_path is not None else Path(cache_root) / f"manifest_{split}.jsonl"
     if not path.is_file():
         raise FileNotFoundError(f"{path} not found; run prepare_data.py first")
     with open(path, encoding="utf-8") as f:
         return [json.loads(line) for line in f if line.strip()]
+
+
+def snapshot_manifest(cache_root, split, snapshot_root=None) -> tuple[Path, int]:
+    """Atomically snapshot final or actively appended part manifests.
+
+    Rank 0 calls this function and broadcasts the returned immutable path. An
+    incomplete final line is ignored; clip NPZ files are saved before their
+    manifest rows, so every accepted row refers to completed cache content.
+    """
+    root = Path(cache_root)
+    final = root / f"manifest_{split}.jsonl"
+    sources = [final] if final.is_file() else sorted(root.glob(f"manifest_{split}.part*.jsonl"))
+    by_clip: dict[str, bytes] = {}
+    for source in sources:
+        with source.open("rb") as f:
+            for raw in f:
+                if not raw.strip():
+                    continue
+                try:
+                    row = json.loads(raw)
+                    by_clip[row["clip"]] = raw.rstrip(b"\n") + b"\n"
+                except (ValueError, KeyError):
+                    if source == final:
+                        raise
+                    # A writer may have appended only part of the last line.
+                    continue
+    if not by_clip:
+        raise ValueError(f"No completed manifest rows for split {split} in {root}")
+    payload = b"".join(by_clip[key] for key in sorted(by_clip))
+    version = hashlib.sha256(payload).hexdigest()[:20]
+    destination = Path(snapshot_root) if snapshot_root is not None else root / ".live_snapshots"
+    destination.mkdir(parents=True, exist_ok=True)
+    path = destination / f"manifest_{split}_{version}.jsonl"
+    if not path.is_file():
+        tmp = path.with_name(f".{path.name}.tmp.{os.getpid()}")
+        try:
+            with tmp.open("wb") as f:
+                f.write(payload)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, path)
+        finally:
+            tmp.unlink(missing_ok=True)
+    return path, len(by_clip)

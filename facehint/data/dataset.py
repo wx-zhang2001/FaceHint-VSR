@@ -78,9 +78,9 @@ class FaceHintClips(Dataset):
     def __init__(self, data_root, cache_root, split, *, train=True, crop_sizes=(512,), face_px=(48.0, 320.0),
                  neg_prob=0.15, ref_same_deg_prob=0.5, ref_scale_jitter=0.15, color_aug=0.5, geo_jitter=0.02,
                  support_mode="both", degradation_config=None, seed=0, max_items=None, with_negative=False,
-                 ref_lq_preset="medium", max_ref_size=768):
+                 ref_lq_preset="medium", max_ref_size=768, manifest_path=None):
         self.data_root, self.cache_root, self.split, self.train = str(data_root), str(cache_root), split, train
-        self.items = read_manifest(cache_root, split)
+        self.items = read_manifest(cache_root, split, manifest_path=manifest_path)
         if max_items:
             self.items = self.items[:max_items]
         if not self.items:
