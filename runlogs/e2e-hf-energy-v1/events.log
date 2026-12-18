@@ -1,0 +1,13 @@
+[2026-12-18 10:26:27] [INFO] 运行开始 run=e2e-hf-energy-v1 host=samsung-Precision-7960-Tower git=a1e6b1d(有未提交修改)
+[2026-12-18 10:26:37] [INFO] FlashVSR+ 已加载: DiT 30 块, dim 1536, attn=sdpa
+[2026-12-18 10:26:37] [INFO] 从 /data/jingrui.song/ZWX/facehint/ckpt/e2e-v2-4gpu/step_0019500.pt 初始化 (missing=0, unexpected=0)
+[2026-12-18 10:26:37] [INFO] 适配器参数量 13.22M; 配置 {'cond_dim': 1536, 'dim': 512, 'heads': 8, 'layers': 2, 'ffn_mult': 4, 'time_slots': 4, 'init_sigma': 0.15, 'rope_scale': 16.0, 'use_rope': True, 'use_geo_bias': True, 'use_self_attn': True, 'use_gate': True, 'key_source': 'lq', 'value_mode': 'residual', 'extra_blocks': []}
+[2026-12-18 10:26:39] [INFO] 实时数据启动快照: train=95857, val=1735
+[2026-12-18 10:26:45] [INFO] 训练窗口 95857, 验证窗口 32, world 4
+[2026-12-18 10:34:49] [INFO] 已保存 step_0000200.pt
+[2026-12-18 10:42:46] [INFO] 已保存 step_0000400.pt
+[2026-12-18 10:50:40] [INFO] 已保存 step_0000600.pt
+[2026-12-18 10:58:39] [INFO] 已保存 step_0000800.pt
+[2026-12-18 11:06:28] [INFO] 已保存 step_0001000.pt
+[2026-12-18 11:06:29] [INFO] 已保存 step_0001000.pt (final)
+[2026-12-18 11:06:29] [INFO] 运行结束 state=finished 完成 1000 步

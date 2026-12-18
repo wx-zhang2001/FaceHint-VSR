@@ -54,6 +54,22 @@ def hf_loss(y, gt, mask):
     return loss
 
 
+def hf_energy_loss(y, gt, mask, eps=1e-8):
+    """Symmetric log-energy error of the full-resolution Laplacian band.
+
+    Unlike band-wise pixel regression, this directly penalizes both excessively
+    smooth and excessively sharp outputs. Inputs are frame-major [N,3,H,W].
+    """
+    y_band = laplacian_bands(y.float(), 1)[0]
+    gt_band = laplacian_bands(gt.float(), 1)[0]
+    m = mask.float()
+    norm = (m.sum(dim=(1, 2, 3)) * y_band.shape[1]).clamp_min(1.0)
+    y_energy = (y_band.square() * m).sum(dim=(1, 2, 3)) / norm
+    gt_energy = (gt_band.square() * m).sum(dim=(1, 2, 3)) / norm
+    log_ratio = y_energy.clamp_min(eps).log() - gt_energy.clamp_min(eps).log()
+    return F.smooth_l1_loss(log_ratio, torch.zeros_like(log_ratio))
+
+
 def face_boxes(mask, margin=0.15, min_size=16):
     """[N,1,H,W] soft mask -> list of integer boxes (x0,y0,x1,y1) or None."""
     out = []

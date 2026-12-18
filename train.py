@@ -29,7 +29,7 @@ from facehint.adapter import AdapterConfig, FaceHintAdapter
 from facehint.data.dataset import FaceHintClips, collate, worker_init
 from facehint.data.manifest import snapshot_manifest
 from facehint.flashvsr import FLASHVSR_REVISION, FlashVSRPlus
-from facehint.losses import IdentityLoss, LPIPSLoss, charbonnier, face_boxes, frames, hf_loss
+from facehint.losses import IdentityLoss, LPIPSLoss, charbonnier, face_boxes, frames, hf_loss, hf_energy_loss
 from facehint.metrics import Evaluator
 from facehint.evaluation import autocast, batch_queries, crop_outputs, strip
 from facehint.packing import apply_adapter, placeholder_query
@@ -88,6 +88,7 @@ def parse(argv=None):
     a("--w-lpips", type=float, default=0.5)
     a("--w-id", type=float, default=0.2)
     a("--w-hf", type=float, default=0.5)
+    a("--w-hf-energy", type=float, default=0.0, help="weight for symmetric log Laplacian-energy ratio loss")
     a("--w-keep", type=float, default=1.0)
     a("--w-neg", type=float, default=1.0)
     a("--decode-margin", type=int, default=8, help="latent pixels decoded around the face (0 = full crop)")
@@ -346,6 +347,8 @@ class Trainer:
                 mf = m.reshape(-1, 1, *m.shape[-2:])
                 losses["l1"] = args.w_l1 * charbonnier(yf, gf, mf)
                 losses["hf"] = args.w_hf * hf_loss(yf, gf, mf)
+                if args.w_hf_energy > 0:
+                    losses["hf_energy"] = args.w_hf_energy * hf_energy_loss(yf, gf, mf)
                 pick = torch.arange(0, yf.shape[0], 4, device=dev)
                 if self.lpips is not None:
                     boxes = face_boxes(mf[pick])

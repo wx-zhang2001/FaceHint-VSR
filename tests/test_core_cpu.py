@@ -207,7 +207,7 @@ class _FakeAnalyzer:
     def __init__(self, video_faces, ref_colors):
         self.video_faces, self.ref_colors, self.frame = video_faces, ref_colors, 0
 
-    def detect(self, rgb):
+    def detect(self, rgb, fallback_threshold=None):
         from facehint.testing import _face_kps
 
         if rgb.shape[:2] == (512, 512):   # a reference photo drawn by make_synthetic_dataset
@@ -239,7 +239,7 @@ class _ColorFaceAnalyzer:
     def __init__(self, *args, **kwargs):
         pass
 
-    def detect(self, rgb):
+    def detect(self, rgb, fallback_threshold=None):
         import cv2
 
         from facehint.testing import _face_kps

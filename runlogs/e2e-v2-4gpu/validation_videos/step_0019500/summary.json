@@ -1,0 +1,31 @@
+{
+  "checkpoint": "/data/jingrui.song/ZWX/facehint/ckpt/e2e-v2-4gpu/step_0019500.pt",
+  "checkpoint_sha256": "5cadaf32fe3a2e9dabdb13783c4e370678347cc3b56516a46f2c074f4c432e0b",
+  "step": 19500,
+  "items": 32,
+  "frames": 13,
+  "metrics": {
+    "base/face_lpips": 0.09124755859375,
+    "base/face_psnr": 27.369744272707376,
+    "base/hf_ratio": 0.7732716100290418,
+    "base/id_gt": 0.7040716279298067,
+    "base/psnr": 27.979678807418587,
+    "base/t_err": 5.731501743197441,
+    "gate": 0.0348656652495265,
+    "ours/bg_delta": 0.8920247908681631,
+    "ours/face_lpips": 0.0958404541015625,
+    "ours/face_psnr": 28.643412716196384,
+    "ours/hf_ratio": 0.4009129498153925,
+    "ours/id_gt": 0.7462949557229877,
+    "ours/psnr": 28.297464426742387,
+    "ours/t_err": 5.119509153068066
+  },
+  "delta": {
+    "psnr": 0.3177856193238,
+    "face_psnr": 1.273668443489008,
+    "face_lpips": 0.0045928955078125,
+    "id_gt": 0.04222332779318094,
+    "hf_ratio": -0.3723586602136493,
+    "t_err": -0.6119925901293755
+  }
+}

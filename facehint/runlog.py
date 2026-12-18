@@ -33,7 +33,7 @@ from pathlib import Path
 
 from .utils import dumps, git_state, save_json
 
-TRAIN_COLUMNS = ["loss", "l1", "lpips", "id", "hf", "keep", "neg", "cond", "gate_pos", "gate_neg", "delta_ratio",
+TRAIN_COLUMNS = ["loss", "l1", "lpips", "id", "hf", "hf_energy", "keep", "neg", "cond", "gate_pos", "gate_neg", "delta_ratio",
                  "grad_norm", "lr", "step_s", "data_wait", "mem_gb"]
 VAL_COLUMNS = ["face_psnr", "face_psnr_later", "face_lpips", "id_gt", "hf_ratio", "bg_delta", "t_err", "psnr", "gate"]
 

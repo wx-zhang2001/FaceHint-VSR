@@ -6,6 +6,7 @@ different places of the same frozen model (same LQ crop, same noise):
   base            FlashVSR+ (LQ everywhere)
   cond_face       block-0 condition tokens of the face := C(GT)       <- FaceHint's write site
   cond_face_deep  block 0 unchanged, C(GT)-C(LQ) added at the face tokens of block --deep-block
+  cond_face_multi C(GT)-C(LQ) added at the face tokens of three deep blocks
   cond_all        all block-0 condition tokens := C(GT)
   pix_face        GT face pasted into the LQ video (projection and decoder both see it)
   dec_face        GT face pasted only into the TCDecoder's LQ input (DiT unchanged)
@@ -37,7 +38,7 @@ from facehint.report import bucket_of, markdown, summarize, write_csv
 from facehint.runlog import RunLogger
 from facehint.utils import dist_info, save_json, seed_everything
 
-CONDITIONS = ("base", "cond_face", "cond_face_deep", "cond_all", "pix_face", "dec_face")
+CONDITIONS = ("base", "cond_face", "cond_face_deep", "cond_face_multi", "cond_all", "pix_face", "dec_face")
 NOTE = ("cond_face 明显好于 dec_face：信息必须在 DiT 之前/之中进入（插在解码器末端无法生成细节）；"
         "cond_face 接近 pix_face：条件 token 空间足以承载人脸细节；"
         "cond_face 的 bg_delta：只改人脸 token 时 FlashVSR+ 对背景的影响。")
@@ -96,6 +97,11 @@ def oracle_outputs(flash, batch, seed, device, deep_block):
         extra = torch.zeros_like(c_lq)
         extra[:, face] = (c_gt - c_lq)[:, face]
         outs["cond_face_deep"] = run([c_lq] + [torch.zeros_like(c_lq)] * (deep - 1) + [extra])
+        blocks = sorted({deep, min(2 * deep, flash.num_blocks - 1), flash.num_blocks - 1})
+        multi = [c_lq] + [torch.zeros_like(c_lq)] * (flash.num_blocks - 1)
+        for block in blocks:
+            multi[block] = extra.clone()
+        outs["cond_face_multi"] = run(multi)
         outs["cond_all"] = run([c_gt])
         outs["pix_face"] = run([flash.project(lq_paste)[0]], lq_paste)
         outs["dec_face"] = run([c_lq], lq_paste)
@@ -147,7 +153,7 @@ def main(argv=None):
                 row.update({f"{cname}/{m}": v for m, v in metrics.items()})
             rows.append(row)
             if rank == 0 and len(strips) < args.strips:
-                picks = {c: outs[c] for c in ("base", "cond_face", "pix_face", "dec_face")}
+                picks = {c: outs[c] for c in ("base", "cond_face", "cond_face_deep", "cond_face_multi", "dec_face")}
                 img, caption = strip(batch["lq"][0, :, :13], picks, gt13, mask, batch["gt"][0, :, 6])
                 strips.append((f"oracle_{len(strips)}_{int(size)}px", img, caption.replace(" | 参考", " | GT(中间帧)")))
             if rank == 0:
